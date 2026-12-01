@@ -375,10 +375,24 @@ async function saveQuizResultOnline(result) {
           </section>
         </div>
       </div>
-      <div id="admin-panel-activation" class="admin-panel hidden bg-white rounded-2xl border p-5 space-y-4">
-        <div><h3 class="text-xl font-extrabold">Aktivasi Ujian & Token</h3><p class="text-sm text-slate-600 mt-1">Status ujian yang tersedia saat ini adalah Draft, Terbit, dan Tutup. Token ujian khusus untuk proktor belum diimplementasikan dan tidak boleh dianggap aktif.</p></div>
-        <div class="rounded-xl border border-amber-200 bg-amber-50 p-4"><h4 class="font-bold text-amber-900">Catatan operasional</h4><p class="text-sm text-amber-900 mt-2">Terbitkan hanya setelah soal dan jadwal diperiksa. Fitur token proktor, aktivasi per ruang, dan kunci otomatis berdasarkan sesi memerlukan dukungan backend terlebih dahulu.</p></div>
-        <button type="button" onclick="adminShowSection('exams')" class="rounded-lg bg-blue-700 px-4 py-3 text-white font-bold">Kelola Status Ujian</button>
+      <div id="admin-panel-activation" class="admin-panel hidden bg-white rounded-2xl border p-5 space-y-5">
+        <div><h3 class="text-xl font-extrabold">Aktivasi Ujian & Token Proktor</h3><p class="text-sm text-slate-600 mt-1">Buat sesi untuk ujian berstatus TERBIT. Proktor memasukkan token satu kali untuk mengaktifkan sesi. Token mentah hanya ditampilkan saat sesi dibuat.</p></div>
+        <div id="activation-notice" class="hidden rounded-xl border p-3 text-sm" role="status" aria-live="polite"></div>
+        <section class="rounded-xl border p-4 space-y-3">
+          <h4 class="font-bold text-slate-900">Buat sesi ujian dan token proktor</h4>
+          <form id="activation-create-form" class="grid grid-cols-1 md:grid-cols-2 gap-3" onsubmit="adminCreateActivationSession(event)">
+            <label class="block text-sm font-semibold md:col-span-2">Ujian berstatus Terbit<select id="activation-exam-id" required class="mt-1 w-full rounded-lg border p-3"><option value="">Memuat daftar ujian…</option></select></label>
+            <label class="block text-sm font-semibold">Nama sesi<input id="activation-session-name" required maxlength="100" class="mt-1 w-full rounded-lg border p-3" placeholder="Contoh: Ujian KKA Kelas X"></label>
+            <label class="block text-sm font-semibold">Ruang (opsional)<input id="activation-room-name" maxlength="100" class="mt-1 w-full rounded-lg border p-3" placeholder="Contoh: Lab Komputer"></label>
+            <label class="block text-sm font-semibold">Mulai sesi<input id="activation-start" type="datetime-local" required class="mt-1 w-full rounded-lg border p-3"></label>
+            <label class="block text-sm font-semibold">Selesai sesi<input id="activation-end" type="datetime-local" required class="mt-1 w-full rounded-lg border p-3"></label>
+            <label class="block text-sm font-semibold">Masa berlaku token<select id="activation-token-minutes" class="mt-1 w-full rounded-lg border p-3"><option value="30">30 menit</option><option value="60">1 jam</option><option value="120">2 jam</option><option value="240">4 jam</option></select></label>
+            <div class="md:col-span-2 flex flex-wrap gap-2"><button id="activation-create-button" type="submit" class="rounded-lg bg-blue-700 px-4 py-3 text-white font-bold">Buat Sesi & Token</button><button type="button" onclick="adminLoadActivation()" class="rounded-lg border px-4 py-3 font-semibold">Muat Ulang</button></div>
+          </form>
+          <div id="activation-token-result" class="hidden rounded-xl border border-emerald-300 bg-emerald-50 p-4 space-y-2"><p class="font-bold text-emerald-900">Token proktor — tampil satu kali</p><p class="text-sm text-emerald-800">Salin dan berikan token ini hanya kepada proktor. Setelah panel ditutup atau halaman dimuat ulang, token mentah tidak dapat ditampilkan kembali.</p><div class="flex flex-wrap gap-2 items-center"><code id="activation-token-value" class="break-all rounded bg-white border px-3 py-2 font-mono text-lg"></code><button type="button" onclick="adminCopyActivationToken()" class="rounded-lg bg-emerald-700 px-3 py-2 text-white font-bold">Salin Token</button></div><p id="activation-token-expiry" class="text-xs text-emerald-800"></p></div>
+        </section>
+        <section class="rounded-xl border p-4 space-y-3"><div class="flex flex-wrap justify-between items-center gap-2"><h4 class="font-bold">Daftar sesi aktivasi</h4><span class="text-xs text-slate-500">Maksimal 100 sesi terbaru</span></div><div class="overflow-x-auto"><table class="w-full text-sm min-w-[760px]"><thead class="bg-slate-100 text-left"><tr><th class="p-3">Ujian / Sesi</th><th class="p-3">Ruang</th><th class="p-3">Jadwal</th><th class="p-3">Status</th><th class="p-3">Tindakan</th></tr></thead><tbody id="activation-session-rows"><tr><td colspan="5" class="p-4 text-center text-slate-500">Memuat data sesi…</td></tr></tbody></table></div></section>
+        <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><b>Catatan penting:</b> satu ujian hanya dapat memiliki satu sesi berstatus menunggu/aktif pada satu waktu. Menutup atau membatalkan sesi mencegah siswa baru masuk; peserta yang sudah memulai tetap mengikuti kebijakan penyelesaian pengerjaan yang telah ditetapkan di backend siswa.</div>
       </div>
       <div id="admin-panel-archive" class="admin-panel hidden bg-white rounded-2xl border p-5 space-y-4">
         <div><h3 class="text-xl font-extrabold">Backup & Arsip</h3><p class="text-sm text-slate-600 mt-1">Panel ini adalah panduan arsip; belum menjalankan backup database otomatis.</p></div>
@@ -1691,6 +1705,109 @@ Kunci: B</pre>
             if (['reports','participants','monitoring','students'].includes(section)) { try { adminRefreshExams(); } catch (_) {} }
             if (section === 'students') { adminRefreshStudents(); }
             if (section === 'documents') { docsLoadExams(); }
+            if (section === 'activation') { adminLoadActivation(); }
+        }
+
+        function activationNotice(message, ok = true) {
+            const box = document.getElementById('activation-notice'); if (!box) return;
+            box.textContent = message;
+            box.className = `rounded-xl border p-3 text-sm ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'}`;
+            box.classList.remove('hidden');
+        }
+        async function callCbtActivationAdmin(action, payload = {}) {
+            if (!adminAuthSession?.access_token) throw new Error('Sesi administrator tidak ditemukan. Silakan login kembali.');
+            const response = await fetch(`${SUPABASE_URL}/functions/v1/cbt-activation-admin`, {
+                method: 'POST',
+                headers: {'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':`Bearer ${adminAuthSession.access_token}`},
+                body: JSON.stringify({action, ...payload})
+            });
+            let data = {}; try { data = await response.json(); } catch (_) {}
+            if (!response.ok || data.success !== true) throw new Error(data.error || `Permintaan aktivasi gagal (HTTP ${response.status}).`);
+            return data;
+        }
+        function activationFormatDate(value) {
+            if (!value) return '—';
+            const d = new Date(value);
+            return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('id-ID', {dateStyle:'medium',timeStyle:'short'});
+        }
+        async function adminLoadActivation() {
+            const select = document.getElementById('activation-exam-id');
+            const tbody = document.getElementById('activation-session-rows');
+            if (!adminAuthSession || !supabaseClient) { activationNotice('Silakan login sebagai administrator terlebih dahulu.', false); return; }
+            try {
+                const [examResult, sessionResult] = await Promise.all([
+                    supabaseClient.from('cbt_ujian').select('id,judul,status,materi,mapel_id,cbt_mata_pelajaran(kode,nama,jenjang_kelas)').eq('status','terbit').order('created_at',{ascending:false}),
+                    callCbtActivationAdmin('list_sessions')
+                ]);
+                if (examResult.error) throw examResult.error;
+                const oldValue = select.value;
+                const exams = examResult.data || [];
+                select.innerHTML = '<option value="">-- Pilih ujian terbit --</option>' + exams.map(e => {
+                    const m = e.cbt_mata_pelajaran || {};
+                    const label = `${m.kode || ''} ${m.nama ? '— '+m.nama : ''} | ${e.judul || 'Ujian'}`;
+                    return `<option value="${escapeAdminHtml(e.id)}">${escapeAdminHtml(label)}</option>`;
+                }).join('');
+                if (exams.some(e => e.id === oldValue)) select.value = oldValue;
+                const sessions = Array.isArray(sessionResult.sessions) ? sessionResult.sessions : [];
+                const examById = new Map(exams.map(e => [e.id,e]));
+                // Sesi dapat merujuk ujian yang sudah tidak terbit; ambil judul cadangan melalui tabel jika perlu.
+                const ids = [...new Set(sessions.map(x => x.ujian_id).filter(id => id && !examById.has(id)))];
+                let otherExams = [];
+                if (ids.length) { const q = await supabaseClient.from('cbt_ujian').select('id,judul').in('id',ids); if (!q.error) otherExams = q.data || []; }
+                const titleById = new Map(otherExams.map(e => [e.id,e.judul]));
+                tbody.innerHTML = sessions.length ? sessions.map(x => {
+                    const exam = examById.get(x.ujian_id);
+                    const status = String(x.status || 'menunggu');
+                    const statusClass = status === 'aktif' ? 'bg-emerald-100 text-emerald-800' : status === 'menunggu' ? 'bg-amber-100 text-amber-800' : status === 'ditutup' ? 'bg-slate-200 text-slate-700' : 'bg-red-100 text-red-800';
+                    const actions = ['menunggu','aktif'].includes(status) ? `<button type="button" onclick="adminCloseActivationSession('${x.id}','close_session')" class="rounded bg-slate-100 px-2 py-1 font-bold text-slate-700">Tutup</button> <button type="button" onclick="adminCloseActivationSession('${x.id}','cancel_session')" class="rounded bg-red-100 px-2 py-1 font-bold text-red-700">Batalkan</button>` : '<span class="text-slate-400">Tidak ada</span>';
+                    return `<tr class="border-t"><td class="p-3"><b>${escapeAdminHtml(exam?.judul || titleById.get(x.ujian_id) || 'Ujian')}</b><div class="text-xs text-slate-500">${escapeAdminHtml(x.nama_sesi || '—')}</div></td><td class="p-3">${escapeAdminHtml(x.nama_ruang || '—')}</td><td class="p-3 text-xs">Mulai: ${activationFormatDate(x.tanggal_mulai)}<br>Selesai: ${activationFormatDate(x.tanggal_selesai)}</td><td class="p-3"><span class="rounded-full px-2 py-1 text-xs font-bold ${statusClass}">${escapeAdminHtml(status.toUpperCase())}</span></td><td class="p-3"><div class="flex gap-1">${actions}</div></td></tr>`;
+                }).join('') : '<tr><td colspan="5" class="p-4 text-center text-slate-500">Belum ada sesi aktivasi.</td></tr>';
+            } catch (error) {
+                tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-red-700">Gagal memuat sesi.</td></tr>';
+                activationNotice(error.message || String(error), false);
+            }
+        }
+        async function adminCreateActivationSession(event) {
+            event.preventDefault();
+            const button = document.getElementById('activation-create-button');
+            const examId = document.getElementById('activation-exam-id').value;
+            const startValue = document.getElementById('activation-start').value;
+            const endValue = document.getElementById('activation-end').value;
+            if (!examId || !startValue || !endValue) { activationNotice('Lengkapi ujian dan jadwal sesi.', false); return; }
+            const start = new Date(startValue), end = new Date(endValue);
+            if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) { activationNotice('Waktu selesai harus lebih besar dari waktu mulai.', false); return; }
+            if (!confirm('Buat sesi ujian dan token proktor? Pastikan ujian dan jadwal sudah benar.')) return;
+            button.disabled = true; button.textContent = 'Membuat…';
+            try {
+                const data = await callCbtActivationAdmin('create_session', {
+                    ujian_id: examId,
+                    nama_sesi: document.getElementById('activation-session-name').value.trim(),
+                    nama_ruang: document.getElementById('activation-room-name').value.trim(),
+                    tanggal_mulai: start.toISOString(),
+                    tanggal_selesai: end.toISOString(),
+                    expires_in_minutes: Number(document.getElementById('activation-token-minutes').value || 30)
+                });
+                document.getElementById('activation-token-value').textContent = data.token || '';
+                document.getElementById('activation-token-expiry').textContent = `Token berlaku sampai ${activationFormatDate(data.token_expires_at)}. ${data.warning || ''}`;
+                document.getElementById('activation-token-result').classList.remove('hidden');
+                document.getElementById('activation-create-form').reset();
+                document.getElementById('activation-token-minutes').value = '30';
+                activationNotice(data.message || 'Sesi dan token berhasil dibuat. Simpan token sekarang.', true);
+                await adminLoadActivation();
+            } catch (error) { activationNotice(error.message || String(error), false); }
+            finally { button.disabled = false; button.textContent = 'Buat Sesi & Token'; }
+        }
+        async function adminCopyActivationToken() {
+            const token = document.getElementById('activation-token-value')?.textContent || '';
+            if (!token) { activationNotice('Token tidak tersedia untuk disalin.', false); return; }
+            try { await navigator.clipboard.writeText(token); activationNotice('Token berhasil disalin. Simpan di tempat aman dan bagikan hanya kepada proktor.', true); }
+            catch (_) { activationNotice('Browser menolak akses clipboard. Pilih dan salin token secara manual.', false); }
+        }
+        async function adminCloseActivationSession(sesiId, action) {
+            const label = action === 'close_session' ? 'menutup' : 'membatalkan';
+            if (!confirm(`Yakin ${label} sesi ini? Siswa baru tidak dapat masuk setelah tindakan ini.`)) return;
+            try { const data = await callCbtActivationAdmin(action, {sesi_id:sesiId}); activationNotice(data.message || 'Status sesi diperbarui.', true); await adminLoadActivation(); }
+            catch (error) { activationNotice(error.message || String(error), false); }
         }
 
         function showAdminRecoveryMessage(message, ok = false) {
