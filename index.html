@@ -240,7 +240,7 @@ async function saveQuizResultOnline(result) {
             <div class="px-3 pt-4 pb-1 text-[11px] font-bold tracking-widest uppercase text-slate-500">FASE 2 · HARI-H</div>
             <button type="button" data-admin-nav="participants" onclick="adminShowSection('participants')" class="admin-nav w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 font-semibold text-left"><span>♙</span><span>Peserta Ujian</span></button>
             <button type="button" data-admin-nav="monitoring" onclick="adminShowSection('monitoring')" class="admin-nav w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 font-semibold text-left"><span>◷</span><span>Monitoring Ujian</span></button>
-            <button type="button" data-admin-nav="activation" onclick="adminShowSection('activation')" class="admin-nav w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 font-semibold text-left"><span>🔑</span><span>Aktivasi & Token</span></button>
+            <button type="button" data-admin-nav="activation" onclick="adminShowSection('activation')" class="admin-nav w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 font-semibold text-left"><span>🔑</span><span>Sesi, Proktor & Kode</span></button>
             <div class="px-3 pt-4 pb-1 text-[11px] font-bold tracking-widest uppercase text-slate-500">FASE 3 · PASCA-UJIAN</div>
             <button type="button" data-admin-nav="reports" onclick="adminShowSection('reports')" class="admin-nav w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 font-semibold text-left"><span>▥</span><span>Laporan Nilai</span></button>
             <button type="button" data-admin-nav="archive" onclick="adminShowSection('archive')" class="admin-nav w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 font-semibold text-left"><span>▣</span><span>Backup & Arsip</span></button>
@@ -392,6 +392,17 @@ async function saveQuizResultOnline(result) {
           <div id="activation-token-result" class="hidden rounded-xl border border-emerald-300 bg-emerald-50 p-4 space-y-2"><p class="font-bold text-emerald-900">Token proktor — tampil satu kali</p><p class="text-sm text-emerald-800">Salin dan berikan token ini hanya kepada proktor. Setelah panel ditutup atau halaman dimuat ulang, token mentah tidak dapat ditampilkan kembali.</p><div class="flex flex-wrap gap-2 items-center"><code id="activation-token-value" class="break-all rounded bg-white border px-3 py-2 font-mono text-lg"></code><button type="button" onclick="adminCopyActivationToken()" class="rounded-lg bg-emerald-700 px-3 py-2 text-white font-bold">Salin Token</button></div><p id="activation-token-expiry" class="text-xs text-emerald-800"></p></div>
         </section>
         <section class="rounded-xl border p-4 space-y-3"><div class="flex flex-wrap justify-between items-center gap-2"><h4 class="font-bold">Daftar sesi aktivasi</h4><span class="text-xs text-slate-500">Maksimal 100 sesi terbaru</span></div><div class="overflow-x-auto"><table class="w-full text-sm min-w-[760px]"><thead class="bg-slate-100 text-left"><tr><th class="p-3">Ujian / Sesi</th><th class="p-3">Ruang</th><th class="p-3">Jadwal</th><th class="p-3">Status</th><th class="p-3">Tindakan</th></tr></thead><tbody id="activation-session-rows"><tr><td colspan="5" class="p-4 text-center text-slate-500">Memuat data sesi…</td></tr></tbody></table></div></section>
+        <section class="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
+          <div><h4 class="font-bold text-slate-900">Kode Ujian untuk Siswa</h4><p class="text-sm text-slate-600 mt-1">Buat satu kode 5 karakter untuk seluruh peserta pada sesi ujian yang sama. Kode lengkap hanya ditampilkan satu kali. Kode ini berbeda dari token proktor.</p></div>
+          <div id="exam-code-notice" class="hidden rounded-lg border p-3 text-sm" role="status" aria-live="polite"></div>
+          <div class="grid md:grid-cols-[1fr_auto] gap-2 items-end">
+            <label class="block text-sm font-semibold">Pilih sesi ujian<select id="exam-code-session-id" onchange="adminLoadExamCodesForSelected()" class="mt-1 w-full rounded-lg border p-3"><option value="">Memuat sesi…</option></select></label>
+            <button type="button" id="exam-code-create-button" onclick="adminCreateExamCode()" class="rounded-lg bg-blue-700 px-4 py-3 text-white font-bold">Buat Kode 5 Karakter</button>
+          </div>
+          <div id="exam-code-result" class="hidden rounded-xl border border-emerald-300 bg-emerald-50 p-4 space-y-2"><p class="font-bold text-emerald-900">Kode ujian — tampil satu kali</p><p class="text-xs text-emerald-800">Salin dan bagikan kepada peserta. Setelah panel ditutup atau halaman dimuat ulang, kode lengkap tidak dapat ditampilkan kembali.</p><div class="flex flex-wrap items-center gap-2"><code id="exam-code-value" class="rounded bg-white border px-4 py-2 text-2xl font-black tracking-widest"></code><button type="button" onclick="adminCopyExamCode()" class="rounded-lg bg-emerald-700 px-3 py-2 text-white font-bold">Salin Kode</button></div><p id="exam-code-expiry" class="text-xs text-emerald-800"></p></div>
+          <div class="overflow-x-auto"><table class="w-full min-w-[600px] text-sm"><thead class="bg-slate-100 text-left"><tr><th class="p-3">Akhir Kode</th><th class="p-3">Dibuat</th><th class="p-3">Kedaluwarsa</th><th class="p-3">Status</th><th class="p-3">Tindakan</th></tr></thead><tbody id="exam-code-rows"><tr><td colspan="5" class="p-3 text-center text-slate-500">Pilih sesi untuk melihat kode.</td></tr></tbody></table></div>
+          <p class="text-xs text-slate-500">Keamanan: sistem hanya menampilkan dua karakter terakhir dari kode lama. Kode aktif sebelumnya otomatis dicabut saat kode baru dibuat.</p>
+        </section>
         <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><b>Catatan penting:</b> satu ujian hanya dapat memiliki satu sesi berstatus menunggu/aktif pada satu waktu. Menutup atau membatalkan sesi mencegah siswa baru masuk; peserta yang sudah memulai tetap mengikuti kebijakan penyelesaian pengerjaan yang telah ditetapkan di backend siswa.</div>
       </div>
       <div id="admin-panel-archive" class="admin-panel hidden bg-white rounded-2xl border p-5 space-y-4">
@@ -1699,13 +1710,13 @@ Kunci: B</pre>
                 button.classList.toggle('text-slate-300', !active);
                 button.setAttribute('aria-current', active ? 'page' : 'false');
             });
-            const titles = {overview:'Dashboard Administrator',teachers:'Manajemen Guru',subjects:'Mata Pelajaran',students:'Data Siswa',exams:'Manajemen Ujian',schedule:'Jadwal & Sesi Ujian',documents:'Dokumen Ujian',participants:'Peserta Ujian',monitoring:'Monitoring Ujian',activation:'Aktivasi & Token',reports:'Laporan Nilai',archive:'Backup & Arsip'};
+            const titles = {overview:'Dashboard Administrator',teachers:'Manajemen Guru',subjects:'Mata Pelajaran',students:'Data Siswa',exams:'Manajemen Ujian',schedule:'Jadwal & Sesi Ujian',documents:'Dokumen Ujian',participants:'Peserta Ujian',monitoring:'Monitoring Ujian',activation:'Sesi, Proktor & Kode Ujian',reports:'Laporan Nilai',archive:'Backup & Arsip'};
             const heading = document.querySelector('#dashboard-admin h2');
             if (heading) heading.textContent = titles[section] || titles.overview;
             if (['reports','participants','monitoring','students'].includes(section)) { try { adminRefreshExams(); } catch (_) {} }
             if (section === 'students') { adminRefreshStudents(); }
             if (section === 'documents') { docsLoadExams(); }
-            if (section === 'activation') { adminLoadActivation(); }
+            if (section === 'activation') { adminLoadActivation(); adminLoadExamCodeSessions(); }
         }
 
         function activationNotice(message, ok = true) {
@@ -1808,6 +1819,84 @@ Kunci: B</pre>
             if (!confirm(`Yakin ${label} sesi ini? Siswa baru tidak dapat masuk setelah tindakan ini.`)) return;
             try { const data = await callCbtActivationAdmin(action, {sesi_id:sesiId}); activationNotice(data.message || 'Status sesi diperbarui.', true); await adminLoadActivation(); }
             catch (error) { activationNotice(error.message || String(error), false); }
+        }
+
+        // Manajemen kode ujian siswa — memakai Edge Function cbt-exam-code (Staging).
+        function examCodeNotice(message, ok = true) {
+            const box = document.getElementById('exam-code-notice'); if (!box) return;
+            box.textContent = message;
+            box.className = `rounded-lg border p-3 text-sm ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'}`;
+            box.classList.remove('hidden');
+        }
+        async function callCbtExamCode(action, payload = {}) {
+            if (!adminAuthSession?.access_token) throw new Error('Sesi administrator tidak ditemukan. Silakan login kembali.');
+            const response = await fetch(`${SUPABASE_URL}/functions/v1/cbt-exam-code`, {
+                method: 'POST',
+                headers: {'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':`Bearer ${adminAuthSession.access_token}`},
+                body: JSON.stringify({action, ...payload})
+            });
+            let data = {}; try { data = await response.json(); } catch (_) {}
+            if (!response.ok || data.success !== true) throw new Error(data.error || `Permintaan kode ujian gagal (HTTP ${response.status}).`);
+            return data;
+        }
+        async function adminLoadExamCodeSessions() {
+            const select = document.getElementById('exam-code-session-id'); if (!select) return;
+            try {
+                const result = await callCbtActivationAdmin('list_sessions');
+                const sessions = Array.isArray(result.sessions) ? result.sessions : [];
+                const previous = select.value;
+                const eligible = sessions.filter(x => ['menunggu','aktif'].includes(String(x.status)));
+                select.innerHTML = '<option value="">-- Pilih sesi aktif/menunggu --</option>' + eligible.map(x => {
+                    const label = `${x.nama_sesi || 'Sesi ujian'} · ${x.nama_ruang || 'Tanpa ruang'} · ${String(x.status).toUpperCase()} · ${activationFormatDate(x.tanggal_mulai)}`;
+                    return `<option value="${escapeAdminHtml(x.id)}">${escapeAdminHtml(label)}</option>`;
+                }).join('');
+                if (eligible.some(x => x.id === previous)) select.value = previous;
+                else if (eligible.length) select.value = eligible[0].id;
+                if (select.value) await adminLoadExamCodesForSelected();
+                else document.getElementById('exam-code-rows').innerHTML = '<tr><td colspan="5" class="p-3 text-center text-slate-500">Belum ada sesi yang dapat diberi kode.</td></tr>';
+            } catch (error) { select.innerHTML = '<option value="">Gagal memuat sesi</option>'; examCodeNotice(error.message || String(error), false); }
+        }
+        async function adminLoadExamCodesForSelected() {
+            const sesi_id = document.getElementById('exam-code-session-id')?.value;
+            const tbody = document.getElementById('exam-code-rows'); if (!tbody) return;
+            if (!sesi_id) { tbody.innerHTML = '<tr><td colspan="5" class="p-3 text-center text-slate-500">Pilih sesi ujian.</td></tr>'; return; }
+            tbody.innerHTML = '<tr><td colspan="5" class="p-3 text-center text-slate-500">Memuat riwayat kode…</td></tr>';
+            try {
+                const result = await callCbtExamCode('list_codes', {sesi_id});
+                const rows = Array.isArray(result.codes) ? result.codes : [];
+                tbody.innerHTML = rows.length ? rows.map(x => {
+                    const active = x.aktif === true && !x.dicabut_at && (!x.kedaluwarsa_at || new Date(x.kedaluwarsa_at) > new Date());
+                    const status = active ? 'AKTIF' : x.dicabut_at ? 'DICABUT' : x.aktif ? 'KEDALUWARSA' : 'NONAKTIF';
+                    const action = active ? `<button type="button" onclick="adminRevokeExamCode('${x.id}')" class="rounded bg-red-100 px-2 py-1 font-bold text-red-700">Cabut kode</button>` : '<span class="text-slate-400">—</span>';
+                    return `<tr class="border-t"><td class="p-3 font-mono font-bold">••${escapeAdminHtml(x.kode_akhir || '--')}</td><td class="p-3">${activationFormatDate(x.dibuat_at)}</td><td class="p-3">${activationFormatDate(x.kedaluwarsa_at)}</td><td class="p-3"><span class="rounded-full px-2 py-1 text-xs font-bold ${active?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-slate-700'}">${status}</span></td><td class="p-3">${action}</td></tr>`;
+                }).join('') : '<tr><td colspan="5" class="p-3 text-center text-slate-500">Belum ada kode untuk sesi ini.</td></tr>';
+            } catch (error) { tbody.innerHTML = '<tr><td colspan="5" class="p-3 text-center text-red-700">Gagal memuat riwayat kode.</td></tr>'; examCodeNotice(error.message || String(error), false); }
+        }
+        async function adminCreateExamCode() {
+            const sesi_id = document.getElementById('exam-code-session-id')?.value;
+            if (!sesi_id) { examCodeNotice('Pilih sesi ujian terlebih dahulu.', false); return; }
+            if (!confirm('Buat kode baru? Kode aktif sebelumnya untuk sesi ini akan dicabut.')) return;
+            const button = document.getElementById('exam-code-create-button'); button.disabled = true; button.textContent = 'Membuat…';
+            try {
+                const result = await callCbtExamCode('create_code', {sesi_id});
+                document.getElementById('exam-code-value').textContent = result.code || '';
+                document.getElementById('exam-code-expiry').textContent = `Berlaku sampai ${activationFormatDate(result.expires_at)}. Salin sekarang; kode lengkap tidak ditampilkan lagi.`;
+                document.getElementById('exam-code-result').classList.remove('hidden');
+                examCodeNotice(result.message || 'Kode ujian berhasil dibuat.', true);
+                await adminLoadExamCodesForSelected();
+            } catch (error) { examCodeNotice(error.message || String(error), false); }
+            finally { button.disabled = false; button.textContent = 'Buat Kode 5 Karakter'; }
+        }
+        async function adminCopyExamCode() {
+            const code = document.getElementById('exam-code-value')?.textContent || '';
+            if (!code) { examCodeNotice('Kode belum tersedia untuk disalin.', false); return; }
+            try { await navigator.clipboard.writeText(code); examCodeNotice('Kode ujian berhasil disalin. Bagikan hanya kepada peserta ujian.', true); }
+            catch (_) { examCodeNotice('Penyalinan otomatis gagal. Silakan pilih dan salin kode secara manual.', false); }
+        }
+        async function adminRevokeExamCode(code_id) {
+            if (!confirm('Cabut kode ujian ini? Peserta tidak dapat memakai kode tersebut untuk memulai ujian baru.')) return;
+            try { const result = await callCbtExamCode('revoke_code', {code_id}); examCodeNotice(result.message || 'Kode berhasil dicabut.', true); await adminLoadExamCodesForSelected(); }
+            catch (error) { examCodeNotice(error.message || String(error), false); }
         }
 
         function showAdminRecoveryMessage(message, ok = false) {
