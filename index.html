@@ -2178,29 +2178,62 @@ Kunci: B</pre>
         async function adminDeleteExam(id){
           try{
             if(!confirm('Periksa keamanan sebelum menghapus. Ujian hanya dapat dihapus jika TIDAK memiliki soal, sesi, dan pengerjaan. Lanjutkan pemeriksaan?'))return;
-            const checks=await Promise.all([
+            // Tabel cbt_sesi_ujian hanya dapat diakses service-role melalui Edge Function.
+            // Jangan melakukan SELECT langsung dari browser karena akses anon/authenticated memang dicabut.
+            const [q,p,sessionResult]=await Promise.all([
               supabaseClient.from('cbt_soal').select('id',{count:'exact',head:true}).eq('ujian_id',id),
-              supabaseClient.from('cbt_sesi_ujian').select('id',{count:'exact',head:true}).eq('ujian_id',id),
-              supabaseClient.from('cbt_pengerjaan').select('id',{count:'exact',head:true}).eq('ujian_id',id)
+              supabaseClient.from('cbt_pengerjaan').select('id',{count:'exact',head:true}).eq('ujian_id',id),
+              callCbtActivationAdmin('list_sessions')
             ]);
-            const failed=checks.find(x=>x.error);if(failed)throw failed.error;
-            const counts=checks.map(x=>Number(x.count||0));
-            if(counts.some(n=>n!==0))throw new Error(`Penghapusan ditolak. Data terkait ditemukan: ${counts[0]} soal, ${counts[1]} sesi, ${counts[2]} pengerjaan. Ujian harus dipertahankan.`);
-            if(!confirm('Pemeriksaan saat ini menunjukkan 0 soal, 0 sesi, dan 0 pengerjaan. Hapus ujian ini secara permanen? Tindakan tidak dapat dibatalkan.'))return;
-            // Pemeriksaan ulang tepat sebelum delete untuk mengurangi risiko data baru masuk.
-            const recheck=await Promise.all([
+            if(q.error)throw q.error;if(p.error)throw p.error;
+            const sessions=Array.isArray(sessionResult.sessions)?sessionResult.sessions:[];
+            const sessionCount=sessions.filter(x=>x.ujian_id===id).length;
+            const soalCount=Number(q.count||0), pengerjaanCount=Number(p.count||0);
+            if(soalCount||sessionCount||pengerjaanCount)throw new Error(`Penghapusan ditolak. Data terkait ditemukan: ${soalCount} soal, ${sessionCount} sesi, ${pengerjaanCount} pengerjaan. Ujian harus dipertahankan.`);
+            if(!confirm('Pemeriksaan menunjukkan 0 soal, 0 sesi, dan 0 pengerjaan berdasarkan data yang dapat diperiksa. Hapus ujian ini secara permanen? Tindakan tidak dapat dibatalkan.'))return;
+            // Pemeriksaan ulang sesi melalui Edge Function tepat sebelum delete.
+            const [q2,p2,sessionResult2]=await Promise.all([
               supabaseClient.from('cbt_soal').select('id',{count:'exact',head:true}).eq('ujian_id',id),
-              supabaseClient.from('cbt_sesi_ujian').select('id',{count:'exact',head:true}).eq('ujian_id',id),
-              supabaseClient.from('cbt_pengerjaan').select('id',{count:'exact',head:true}).eq('ujian_id',id)
+              supabaseClient.from('cbt_pengerjaan').select('id',{count:'exact',head:true}).eq('ujian_id',id),
+              callCbtActivationAdmin('list_sessions')
             ]);
-            const reFail=recheck.find(x=>x.error);if(reFail)throw reFail.error;
-            if(recheck.some(x=>Number(x.count||0)!==0))throw new Error('Penghapusan dibatalkan karena data terkait berubah saat pemeriksaan.');
+            if(q2.error)throw q2.error;if(p2.error)throw p2.error;
+            const sessions2=Array.isArray(sessionResult2.sessions)?sessionResult2.sessions:[];
+            if(Number(q2.count||0)!==0||Number(p2.count||0)!==0||sessions2.some(x=>x.ujian_id===id))throw new Error('Penghapusan dibatalkan karena data terkait berubah saat pemeriksaan.');
             const {error}=await supabaseClient.from('cbt_ujian').delete().eq('id',id);if(error)throw error;
             showExamNotice('Ujian kosong berhasil dihapus.');await adminRefreshExams();
           }catch(err){showExamNotice('Ujian tidak dihapus: '+(err.message||String(err)),false);}
         }
-        async function adminRefreshExams(){try{if(!supabaseClient||!adminAuthSession)throw new Error('Silakan login sebagai administrator.');const {data,error}=await supabaseClient.from('cbt_ujian').select('id,mapel_id,judul,materi,durasi_menit,nilai_tuntas,status,tanggal_mulai,tanggal_selesai,created_at,cbt_mata_pelajaran(kode,nama,jenjang_kelas)').order('created_at',{ascending:false});if(error)throw error;const rows=data||[];const ids=rows.map(x=>x.id);let counts={};if(ids.length){const [q,s,p]=await Promise.all([supabaseClient.from('cbt_soal').select('ujian_id').in('ujian_id',ids),supabaseClient.from('cbt_sesi_ujian').select('ujian_id').in('ujian_id',ids),supabaseClient.from('cbt_pengerjaan').select('ujian_id').in('ujian_id',ids)]);if(q.error)throw q.error;if(s.error)throw s.error;if(p.error)throw p.error;counts={};for(const id of ids)counts[id]={soal:0,sesi:0,pengerjaan:0};(q.data||[]).forEach(x=>counts[x.ujian_id].soal++);(s.data||[]).forEach(x=>counts[x.ujian_id].sesi++);(p.data||[]).forEach(x=>counts[x.ujian_id].pengerjaan++);}
-          const tbody=document.getElementById('admin-exams-table');tbody.innerHTML=rows.length?rows.map(u=>{const m=u.cbt_mata_pelajaran||{};const status=u.status||'draft';const c=counts[u.id]||{soal:0,sesi:0,pengerjaan:0};const deletable=c.soal===0&&c.sesi===0&&c.pengerjaan===0;const actions=status==='draft'?`<button class="rounded bg-emerald-100 text-emerald-800 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','terbit')">Terbitkan</button> <button class="rounded bg-red-100 text-red-700 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','ditutup')">Tutup</button>`:status==='terbit'?`<button class="rounded bg-amber-100 text-amber-800 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','ditutup')">Tutup Ujian</button> <button class="rounded bg-slate-100 text-slate-800 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','draft')">Kembali ke Draft</button>`:`<button class="rounded bg-slate-100 text-slate-800 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','draft')">Buka sebagai Draft</button>`;return `<tr class="border-t"><td class="p-3"><b>${escapeAdminHtml(m.kode||'-')} — ${escapeAdminHtml(m.nama||'Mata pelajaran tidak ditemukan')}</b><div class="text-slate-500">Kelas ${escapeAdminHtml(m.jenjang_kelas||'-')}</div></td><td class="p-3"><b>${escapeAdminHtml(u.judul)}</b><div class="text-slate-500">${escapeAdminHtml(u.materi)}</div><div class="text-xs text-slate-500">Tuntas: ${escapeAdminHtml(u.nilai_tuntas)} / 100</div><div class="text-xs text-slate-500">${c.soal} soal · ${c.sesi} sesi · ${c.pengerjaan} pengerjaan</div></td><td class="p-3">${escapeAdminHtml(u.durasi_menit)} menit</td><td class="p-3 text-xs"><div>Mulai: ${u.tanggal_mulai?escapeAdminHtml(new Date(u.tanggal_mulai).toLocaleString('id-ID')):'Belum ditetapkan'}</div><div class="mt-1">Selesai: ${u.tanggal_selesai?escapeAdminHtml(new Date(u.tanggal_selesai).toLocaleString('id-ID')):'Belum ditetapkan'}</div></td><td class="p-3"><span class="inline-block rounded-full px-3 py-1 font-bold ${status==='terbit'?'bg-emerald-100 text-emerald-800':status==='ditutup'?'bg-red-100 text-red-800':'bg-amber-100 text-amber-800'}">${escapeAdminHtml(status.toUpperCase())}</span></td><td class="p-3"><div class="flex flex-wrap gap-2">${actions}<button class="rounded bg-blue-100 text-blue-800 px-3 py-1 font-bold" onclick="adminEditExam('${u.id}')">Edit</button><button ${deletable?'':'disabled title="Ujian memiliki data terkait; penghapusan dikunci."'} class="rounded ${deletable?'bg-red-100 text-red-700':'bg-slate-100 text-slate-400'} px-3 py-1 font-bold" onclick="adminDeleteExam('${u.id}')">Hapus</button></div></td></tr>`}).join(''):'<tr><td colspan="6" class="p-3 text-slate-500">Belum ada ujian. Buat ujian pertama melalui formulir di atas.</td></tr>';populateExamSubjects();populateReportExamSelect(rows);}catch(err){console.error(err);showExamNotice('Gagal memuat daftar ujian: '+(err.message||String(err)),false);}}
+        async function adminRefreshExams(){
+          try{
+            if(!supabaseClient||!adminAuthSession)throw new Error('Silakan login sebagai administrator.');
+            const {data,error}=await supabaseClient.from('cbt_ujian').select('id,mapel_id,judul,materi,durasi_menit,nilai_tuntas,status,tanggal_mulai,tanggal_selesai,created_at,cbt_mata_pelajaran(kode,nama,jenjang_kelas)').order('created_at',{ascending:false});
+            if(error)throw error;
+            const rows=data||[],ids=rows.map(x=>x.id);let counts={};
+            if(ids.length){
+              // cbt_sesi_ujian tidak boleh dibaca langsung oleh browser. Ambil melalui Edge Function admin.
+              const [q,p,sessionResult]=await Promise.all([
+                supabaseClient.from('cbt_soal').select('ujian_id').in('ujian_id',ids),
+                supabaseClient.from('cbt_pengerjaan').select('ujian_id').in('ujian_id',ids),
+                callCbtActivationAdmin('list_sessions')
+              ]);
+              if(q.error)throw q.error;if(p.error)throw p.error;
+              const sessions=Array.isArray(sessionResult.sessions)?sessionResult.sessions:[];
+              for(const id of ids)counts[id]={soal:0,sesi:0,pengerjaan:0};
+              (q.data||[]).forEach(x=>{if(counts[x.ujian_id])counts[x.ujian_id].soal++;});
+              (p.data||[]).forEach(x=>{if(counts[x.ujian_id])counts[x.ujian_id].pengerjaan++;});
+              sessions.forEach(x=>{if(counts[x.ujian_id])counts[x.ujian_id].sesi++;});
+            }
+            const tbody=document.getElementById('admin-exams-table');
+            tbody.innerHTML=rows.length?rows.map(u=>{
+              const m=u.cbt_mata_pelajaran||{},status=u.status||'draft',c=counts[u.id]||{soal:0,sesi:0,pengerjaan:0};
+              const deletable=c.soal===0&&c.sesi===0&&c.pengerjaan===0;
+              const actions=status==='draft'?`<button class="rounded bg-emerald-100 text-emerald-800 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','terbit')">Terbitkan</button> <button class="rounded bg-red-100 text-red-700 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','ditutup')">Tutup</button>`:status==='terbit'?`<button class="rounded bg-amber-100 text-amber-800 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','ditutup')">Tutup Ujian</button> <button class="rounded bg-slate-100 text-slate-800 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','draft')">Kembali ke Draft</button>`:`<button class="rounded bg-slate-100 text-slate-800 px-3 py-1 font-bold" onclick="adminSetExamStatus('${u.id}','draft')">Buka sebagai Draft</button>`;
+              return `<tr class="border-t"><td class="p-3"><b>${escapeAdminHtml(m.kode||'-')} — ${escapeAdminHtml(m.nama||'Mata pelajaran tidak ditemukan')}</b><div class="text-slate-500">Kelas ${escapeAdminHtml(m.jenjang_kelas||'-')}</div></td><td class="p-3"><b>${escapeAdminHtml(u.judul)}</b><div class="text-slate-500">${escapeAdminHtml(u.materi)}</div><div class="text-xs text-slate-500">Tuntas: ${escapeAdminHtml(u.nilai_tuntas)} / 100</div><div class="text-xs text-slate-500">${c.soal} soal · ${c.sesi} sesi · ${c.pengerjaan} pengerjaan</div></td><td class="p-3">${escapeAdminHtml(u.durasi_menit)} menit</td><td class="p-3 text-xs"><div>Mulai: ${u.tanggal_mulai?escapeAdminHtml(new Date(u.tanggal_mulai).toLocaleString('id-ID')):'Belum ditetapkan'}</div><div class="mt-1">Selesai: ${u.tanggal_selesai?escapeAdminHtml(new Date(u.tanggal_selesai).toLocaleString('id-ID')):'Belum ditetapkan'}</div></td><td class="p-3"><span class="inline-block rounded-full px-3 py-1 font-bold ${status==='terbit'?'bg-emerald-100 text-emerald-800':status==='ditutup'?'bg-red-100 text-red-800':'bg-amber-100 text-amber-800'}">${escapeAdminHtml(status.toUpperCase())}</span></td><td class="p-3"><div class="flex flex-wrap gap-2">${actions}<button class="rounded bg-blue-100 text-blue-800 px-3 py-1 font-bold" onclick="adminEditExam('${u.id}')">Edit</button><button ${deletable?'':'disabled title="Ujian memiliki data terkait; penghapusan dikunci."'} class="rounded ${deletable?'bg-red-100 text-red-700':'bg-slate-100 text-slate-400'} px-3 py-1 font-bold" onclick="adminDeleteExam('${u.id}')">Hapus</button></div></td></tr>`;
+            }).join(''):'<tr><td colspan="6" class="p-3 text-slate-500">Belum ada ujian. Buat ujian pertama melalui formulir di atas.</td></tr>';
+            populateExamSubjects();populateReportExamSelect(rows);
+          }catch(err){console.error(err);showExamNotice('Gagal memuat daftar ujian: '+(err.message||String(err)),false);}
+        }
         // Operasional peserta dan monitoring memakai endpoint laporan yang sudah ada; tidak menulis data ke database.
         let adminParticipantRows = [];
         let adminMonitoringRows = [];
