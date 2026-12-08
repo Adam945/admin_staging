@@ -390,7 +390,7 @@ async function saveQuizResultOnline(result) {
             <div class="md:col-span-2 flex flex-wrap gap-2"><button id="activation-create-button" type="submit" class="rounded-lg bg-blue-700 px-4 py-3 text-white font-bold">Simpan Pengaturan Sesi</button><button type="button" onclick="adminLoadActivation()" class="rounded-lg border px-4 py-3 font-semibold">Muat Ulang</button></div>
           </form>
         </section>
-        <section class="rounded-xl border p-4 space-y-3"><div class="flex flex-wrap justify-between items-center gap-2"><h4 class="font-bold">Daftar sesi ujian</h4><span class="text-xs text-slate-500">Maksimal 100 sesi terbaru</span></div><div class="overflow-x-auto"><table class="w-full text-sm min-w-[760px]"><thead class="bg-slate-100 text-left"><tr><th class="p-3">Ujian / Sesi</th><th class="p-3">Ruang</th><th class="p-3">Jadwal</th><th class="p-3">Status</th><th class="p-3">Tindakan</th></tr></thead><tbody id="activation-session-rows"><tr><td colspan="5" class="p-4 text-center text-slate-500">Memuat data sesi…</td></tr></tbody></table></div></section>
+        <section class="rounded-xl border p-4 space-y-3"><div class="flex flex-wrap justify-between items-center gap-2"><h4 class="font-bold">Daftar sesi ujian</h4><div class="flex gap-2"><button type="button" onclick="adminToggleArchivedSessions()" id="activation-archive-toggle" class="rounded-lg border px-3 py-2 text-sm font-semibold">Lihat Arsip</button><span class="text-xs text-slate-500 self-center">Maksimal 100 sesi terbaru</span></div></div><div class="overflow-x-auto"><table class="w-full text-sm min-w-[760px]"><thead class="bg-slate-100 text-left"><tr><th class="p-3">Ujian / Sesi</th><th class="p-3">Ruang</th><th class="p-3">Jadwal</th><th class="p-3">Status</th><th class="p-3">Tindakan</th></tr></thead><tbody id="activation-session-rows"><tr><td colspan="5" class="p-4 text-center text-slate-500">Memuat data sesi…</td></tr></tbody></table></div></section>
         <p class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Penghapusan sesi permanen tidak disediakan karena kode ujian, token proktor, dan log aktivasi memiliki relasi RESTRICT. Fitur arsip memerlukan dukungan kolom/status arsip dan aksi Edge Function Staging; dashboard ini tidak akan mengubah atau menghapus riwayat sesi secara langsung.</p>
         <section class="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
           <div><h4 class="font-bold text-slate-900">Kode Ujian untuk Siswa</h4><p class="text-sm text-slate-600 mt-1">Buat satu kode 5 karakter untuk seluruh peserta pada sesi ujian yang sama. Kode lengkap hanya ditampilkan satu kali.</p></div>
@@ -1738,6 +1738,23 @@ Kunci: B</pre>
             const d = new Date(value);
             return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('id-ID', {dateStyle:'medium',timeStyle:'short'});
         }
+        let showArchivedActivationSessions = false;
+        function adminToggleArchivedSessions() { showArchivedActivationSessions = !showArchivedActivationSessions; const b=document.getElementById('activation-archive-toggle'); if(b) b.textContent=showArchivedActivationSessions?'Kembali ke Sesi Aktif':'Lihat Arsip'; adminLoadActivation(); }
+        async function adminEditActivationSessionEncoded(encoded) { const s=JSON.parse(decodeURIComponent(encoded));
+            
+            const name=prompt('Nama sesi:',s.nama_sesi||''); if(name===null)return;
+            const room=prompt('Nama ruang:',s.nama_ruang||''); if(room===null)return;
+            const start=prompt('Jadwal mulai (format ISO, contoh 2026-12-08T08:00:00+08:00):',s.tanggal_mulai||''); if(start===null)return;
+            const end=prompt('Jadwal selesai (format ISO):',s.tanggal_selesai||''); if(end===null)return;
+            const exam=prompt('ID ujian (kosongkan untuk tetap memakai ujian saat ini):',s.ujian_id||''); if(exam===null)return;
+            if(!confirm('Simpan perubahan sesi?'))return;
+            try { await callCbtActivationAdmin('update_session',{sesi_id:s.id,nama_sesi:name,nama_ruang:room,tanggal_mulai:start,tanggal_selesai:end,ujian_id:exam.trim()||s.ujian_id}); activationNotice('Sesi berhasil diperbarui.',true); await adminLoadActivation(); await adminLoadExamCodeSessions(); } catch(e){activationNotice(e.message||String(e),false);}
+        }
+        async function adminArchiveActivationSession(id, restore=false) {
+            const action=restore?'restore_session':'archive_session'; const label=restore?'memulihkan':'mengarsipkan';
+            if(!confirm(`Yakin ${label} sesi ini?`))return;
+            try { const r=await callCbtActivationAdmin(action,{sesi_id:id}); activationNotice(r.message||'Berhasil.',true); await adminLoadActivation(); await adminLoadExamCodeSessions(); } catch(e){activationNotice(e.message||String(e),false);}
+        }
         async function adminLoadActivation() {
             const select = document.getElementById('activation-exam-id');
             const tbody = document.getElementById('activation-session-rows');
@@ -1745,7 +1762,7 @@ Kunci: B</pre>
             try {
                 const [examResult, sessionResult] = await Promise.all([
                     supabaseClient.from('cbt_ujian').select('id,judul,status,materi,mapel_id,cbt_mata_pelajaran(kode,nama,jenjang_kelas)').eq('status','terbit').order('created_at',{ascending:false}),
-                    callCbtActivationAdmin('list_sessions')
+                    callCbtActivationAdmin('list_sessions', {include_archived:true})
                 ]);
                 if (examResult.error) throw examResult.error;
                 const oldValue = select.value;
@@ -1756,7 +1773,8 @@ Kunci: B</pre>
                     return `<option value="${escapeAdminHtml(e.id)}">${escapeAdminHtml(label)}</option>`;
                 }).join('');
                 if (exams.some(e => e.id === oldValue)) select.value = oldValue;
-                const sessions = Array.isArray(sessionResult.sessions) ? sessionResult.sessions : [];
+                const allSessions = Array.isArray(sessionResult.sessions) ? sessionResult.sessions : [];
+                const sessions = allSessions.filter(x => showArchivedActivationSessions ? !!x.diarsipkan_at : !x.diarsipkan_at);
                 const examById = new Map(exams.map(e => [e.id,e]));
                 // Sesi dapat merujuk ujian yang sudah tidak terbit; ambil judul cadangan melalui tabel jika perlu.
                 const ids = [...new Set(sessions.map(x => x.ujian_id).filter(id => id && !examById.has(id)))];
@@ -1767,8 +1785,8 @@ Kunci: B</pre>
                     const exam = examById.get(x.ujian_id);
                     const status = String(x.status || 'menunggu');
                     const statusClass = status === 'aktif' ? 'bg-emerald-100 text-emerald-800' : status === 'menunggu' ? 'bg-amber-100 text-amber-800' : status === 'ditutup' ? 'bg-slate-200 text-slate-700' : 'bg-red-100 text-red-800';
-                    const actions = ['menunggu','aktif'].includes(status) ? `<button type="button" onclick="adminCloseActivationSession('${x.id}','close_session')" class="rounded bg-slate-100 px-2 py-1 font-bold text-slate-700">Tutup</button> <button type="button" onclick="adminCloseActivationSession('${x.id}','cancel_session')" class="rounded bg-red-100 px-2 py-1 font-bold text-red-700">Batalkan</button>` : '<span class="text-slate-400">Tidak ada</span>';
-                    return `<tr class="border-t"><td class="p-3"><b>${escapeAdminHtml(exam?.judul || titleById.get(x.ujian_id) || 'Ujian')}</b><div class="text-xs text-slate-500">${escapeAdminHtml(x.nama_sesi || '—')}</div></td><td class="p-3">${escapeAdminHtml(x.nama_ruang || '—')}</td><td class="p-3 text-xs">Mulai: ${activationFormatDate(x.tanggal_mulai)}<br>Selesai: ${activationFormatDate(x.tanggal_selesai)}</td><td class="p-3"><span class="rounded-full px-2 py-1 text-xs font-bold ${statusClass}">${escapeAdminHtml(status.toUpperCase())}</span></td><td class="p-3"><div class="flex gap-1">${actions}</div></td></tr>`;
+                    const actions = x.diarsipkan_at ? `<button type="button" onclick="adminArchiveActivationSession('${x.id}',true)" class="rounded bg-emerald-100 px-2 py-1 font-bold text-emerald-700">Pulihkan</button>` : `<button type="button" onclick="adminEditActivationSessionEncoded('${encodeURIComponent(JSON.stringify(x))}')" class="rounded bg-blue-100 px-2 py-1 font-bold text-blue-700">Edit</button> ${['menunggu','aktif'].includes(status) ? `<button type="button" onclick="adminCloseActivationSession('${x.id}','close_session')" class="rounded bg-slate-100 px-2 py-1 font-bold text-slate-700">Tutup</button> <button type="button" onclick="adminCloseActivationSession('${x.id}','cancel_session')" class="rounded bg-red-100 px-2 py-1 font-bold text-red-700">Batalkan</button>` : ''} ${(['ditutup','dibatalkan'].includes(status) && new Date(x.tanggal_selesai) < new Date()) ? `<button type="button" onclick="adminArchiveActivationSession('${x.id}',false)" class="rounded bg-amber-100 px-2 py-1 font-bold text-amber-800">Arsipkan</button>` : ''}`;
+                    return `<tr class="border-t"><td class="p-3"><b>${escapeAdminHtml(exam?.judul || titleById.get(x.ujian_id) || 'Ujian')}</b><div class="text-xs text-slate-500">${escapeAdminHtml(x.nama_sesi || '—')}</div></td><td class="p-3">${escapeAdminHtml(x.nama_ruang || '—')}</td><td class="p-3 text-xs">Mulai: ${activationFormatDate(x.tanggal_mulai)}<br>Selesai: ${activationFormatDate(x.tanggal_selesai)}</td><td class="p-3"><span class="rounded-full px-2 py-1 text-xs font-bold ${statusClass}">${escapeAdminHtml(status.toUpperCase())}</span>${x.diarsipkan_at?'<div class="text-xs text-amber-700 mt-1">DIARSIPKAN</div>':''}</td><td class="p-3"><div class="flex gap-1">${actions}</div></td></tr>`;
                 }).join('') : '<tr><td colspan="5" class="p-4 text-center text-slate-500">Belum ada sesi aktivasi.</td></tr>';
             } catch (error) {
                 tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-red-700">Gagal memuat sesi.</td></tr>';
