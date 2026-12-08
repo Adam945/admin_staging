@@ -1683,24 +1683,9 @@ Kunci: B</pre>
         }
 
         let adminAuthSession = null;
-        // Permintaan pengguna: administrator wajib login ulang setiap halaman dashboard dimuat ulang.
-        // Penanda hanya berlaku pada tab ini; login guru/siswa tidak disentuh.
-        (async function enforceAdminReloginAfterReload(){
-            try {
-                const key = 'cbt_admin_login_this_tab_v1';
-                if (sessionStorage.getItem(key) === '1') {
-                    sessionStorage.removeItem(key);
-                    if (supabaseClient) await supabaseClient.auth.signOut();
-                    adminAuthSession = null;
-                    const dash = document.getElementById('dashboard-admin');
-                    const modal = document.getElementById('login-modal');
-                    if (dash) dash.classList.add('hidden');
-                    if (modal) modal.classList.remove('hidden');
-                    const box = document.getElementById('admin-login-error');
-                    if (box) { box.textContent = 'Halaman dashboard dimuat ulang. Silakan login kembali sebagai administrator.'; box.classList.remove('hidden'); }
-                }
-            } catch (e) { console.warn('Pemeriksaan login ulang administrator:', e); }
-        })();
+        // Administrator tetap login saat halaman di-refresh.
+        // Supabase Auth mengelola persistensi sesi; logout hanya melalui tombol Keluar
+        // atau ketika token/sesi benar-benar tidak valid.
         let teacherProfile = null;
         let teacherAssignedSubjects = [];
         let teacherAssignedExams = [];
@@ -2112,7 +2097,6 @@ Kunci: B</pre>
                 if(!data.session||!data.user)throw new Error('Supabase tidak mengembalikan sesi login.');adminAuthSession=data.session;
                 const {data:profile,error:pe}=await supabaseClient.from('cbt_profiles').select('id,nama_lengkap,role,aktif').eq('id',data.user.id).maybeSingle();if(pe)throw new Error('Gagal memeriksa profil: '+pe.message);
                 if(!profile||profile.role!=='admin'||profile.aktif!==true){await supabaseClient.auth.signOut();adminAuthSession=null;throw new Error('Akun ini bukan administrator aktif. Periksa tabel cbt_profiles.');}
-                try { sessionStorage.setItem('cbt_admin_login_this_tab_v1','1'); } catch(_) {}
                 document.getElementById('admin-user-label').textContent=`${profile.nama_lengkap||data.user.email} • Administrator`;
                 document.getElementById('login-modal').classList.add('hidden');document.getElementById('dashboard-admin').classList.remove('hidden');document.getElementById('dashboard-guru').classList.add('hidden');adminShowSection('overview');document.getElementById('kuis').classList.add('hidden');document.getElementById('admin-login-form').reset();await adminRefreshData();
             }catch(err){console.error('Login admin gagal:',err);errBox.textContent='Login administrator gagal: '+(err.message||String(err));errBox.classList.remove('hidden');try{if(supabaseClient)await supabaseClient.auth.signOut();}catch(_){}adminAuthSession=null;}
@@ -2379,7 +2363,7 @@ Kunci: B</pre>
         function adminDownloadCertificateJpg(nisn,nama,kelas,nilai,status,selesaiAt){adminSaveCertificate(adminBuildCertificateCanvas(nisn,nama,kelas,nilai,status,selesaiAt),'jpg',nisn,nama)}
         function adminExportReportCsv(){if(!adminReportRows.length){showReportNotice('Tidak ada data untuk diekspor.',false);return;}const headers=['NISN','Nama Siswa','Kelas','Nilai','Benar','Total Soal','Status Ujian','Ketuntasan','Mulai','Selesai'];const rows=adminReportRows.map(r=>[r.nisn,r.nama_lengkap,r.kelas,r.status==='selesai'?r.nilai:'',r.status==='selesai'?r.benar:'',r.status==='selesai'?r.total_soal:'',r.status==='selesai'?'Selesai':(r.status_label||'Belum mulai'),r.status==='selesai'?(r.tuntas?'TUNTAS':'BELUM TUNTAS'):'',r.mulai_at||'',r.selesai_at||'']);const csv='\ufeff'+[headers,...rows].map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');const selected=document.getElementById('report-exam-select');const label=selected?.selectedOptions?.[0]?.textContent||'ujian';a.href=url;a.download='Rekap_CBT_'+label.replace(/[^a-z0-9_-]+/gi,'_')+'.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);showReportNotice('File rekap CSV berhasil disiapkan. Buka file dengan Microsoft Excel.');}
 
-        async function handleAdminLogout(){try{sessionStorage.removeItem('cbt_admin_login_this_tab_v1');}catch(_){}try{if(supabaseClient)await supabaseClient.auth.signOut();}catch(_){}adminAuthSession=null;document.getElementById('dashboard-admin').classList.add('hidden');document.getElementById('login-modal').classList.remove('hidden');switchLoginTab('admin');}
+        async function handleAdminLogout(){try{if(supabaseClient)await supabaseClient.auth.signOut();}catch(_){}adminAuthSession=null;document.getElementById('dashboard-admin').classList.add('hidden');document.getElementById('login-modal').classList.remove('hidden');switchLoginTab('admin');}
 
         async function handleTeacherLogin(event) {
             event.preventDefault();
