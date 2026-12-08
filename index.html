@@ -11,7 +11,7 @@ const SUPABASE_URL = "https://xjhynbndwrlcemmzppuy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_w9U5sPrRroE5fv65qnktAA_Zlzgx0yi";
 const supabaseClient = (SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("YOUR-STAGING") &&
                         SUPABASE_KEY && !SUPABASE_KEY.includes("YOUR_STAGING"))
-  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
   : null;
 
 // Sesi guru hanya disimpan di memori halaman, tidak ditanam sebagai password di HTML.
@@ -3005,8 +3005,49 @@ function docsPrintMinutes(){
             }
         }
 
-        window.addEventListener('DOMContentLoaded', () => {
+        // Pulihkan sesi administrator dari penyimpanan Supabase setelah reload.
+        // Tidak melakukan signOut bila sesi milik guru atau pengguna lain.
+        async function restoreAdminSessionOnLoad() {
+            if (!supabaseClient) return;
+            try {
+                const { data, error } = await supabaseClient.auth.getSession();
+                if (error) throw error;
+                const session = data?.session;
+                if (!session?.user) return;
+
+                const { data: profile, error: profileError } = await supabaseClient
+                    .from('cbt_profiles')
+                    .select('id,nama_lengkap,role,aktif')
+                    .eq('id', session.user.id)
+                    .maybeSingle();
+                if (profileError) throw profileError;
+
+                // Hanya pulihkan dashboard bila akun memang administrator aktif.
+                if (!profile || profile.role !== 'admin' || profile.aktif !== true) return;
+
+                adminAuthSession = session;
+                const label = document.getElementById('admin-user-label');
+                if (label) label.textContent = `${profile.nama_lengkap || session.user.email} • Administrator`;
+                document.getElementById('login-modal')?.classList.add('hidden');
+                document.getElementById('dashboard-admin')?.classList.remove('hidden');
+                document.getElementById('dashboard-guru')?.classList.add('hidden');
+                document.getElementById('kuis')?.classList.add('hidden');
+                adminShowSection('overview');
+                await adminRefreshData();
+            } catch (err) {
+                console.error('Pemulihan sesi administrator gagal:', err);
+                // Jangan signOut otomatis; biarkan pengguna mencoba login atau memuat ulang.
+                const errBox = document.getElementById('admin-login-error');
+                if (errBox) {
+                    errBox.textContent = 'Sesi tersimpan, tetapi dashboard belum dapat dipulihkan: ' + (err.message || String(err));
+                    errBox.classList.remove('hidden');
+                }
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', async () => {
             initAdminPasswordRecovery();
+            await restoreAdminSessionOnLoad();
             setupSecurityGuards();
             updateQuestionCounts();
             initQuiz();
