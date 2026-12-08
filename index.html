@@ -1683,6 +1683,24 @@ Kunci: B</pre>
         }
 
         let adminAuthSession = null;
+        // Permintaan pengguna: administrator wajib login ulang setiap halaman dashboard dimuat ulang.
+        // Penanda hanya berlaku pada tab ini; login guru/siswa tidak disentuh.
+        (async function enforceAdminReloginAfterReload(){
+            try {
+                const key = 'cbt_admin_login_this_tab_v1';
+                if (sessionStorage.getItem(key) === '1') {
+                    sessionStorage.removeItem(key);
+                    if (supabaseClient) await supabaseClient.auth.signOut();
+                    adminAuthSession = null;
+                    const dash = document.getElementById('dashboard-admin');
+                    const modal = document.getElementById('login-modal');
+                    if (dash) dash.classList.add('hidden');
+                    if (modal) modal.classList.remove('hidden');
+                    const box = document.getElementById('admin-login-error');
+                    if (box) { box.textContent = 'Halaman dashboard dimuat ulang. Silakan login kembali sebagai administrator.'; box.classList.remove('hidden'); }
+                }
+            } catch (e) { console.warn('Pemeriksaan login ulang administrator:', e); }
+        })();
         let teacherProfile = null;
         let teacherAssignedSubjects = [];
         let teacherAssignedExams = [];
@@ -1740,20 +1758,42 @@ Kunci: B</pre>
         }
         let showArchivedActivationSessions = false;
         function adminToggleArchivedSessions() { showArchivedActivationSessions = !showArchivedActivationSessions; const b=document.getElementById('activation-archive-toggle'); if(b) b.textContent=showArchivedActivationSessions?'Kembali ke Sesi Aktif':'Lihat Arsip'; adminLoadActivation(); }
-        async function adminEditActivationSessionEncoded(encoded) { const s=JSON.parse(decodeURIComponent(encoded));
-            
-            const name=prompt('Nama sesi:',s.nama_sesi||''); if(name===null)return;
-            const room=prompt('Nama ruang:',s.nama_ruang||''); if(room===null)return;
-            const start=prompt('Jadwal mulai (format ISO, contoh 2026-12-08T08:00:00+08:00):',s.tanggal_mulai||''); if(start===null)return;
-            const end=prompt('Jadwal selesai (format ISO):',s.tanggal_selesai||''); if(end===null)return;
-            const exam=prompt('ID ujian (kosongkan untuk tetap memakai ujian saat ini):',s.ujian_id||''); if(exam===null)return;
-            if(!confirm('Simpan perubahan sesi?'))return;
-            try { await callCbtActivationAdmin('update_session',{sesi_id:s.id,nama_sesi:name,nama_ruang:room,tanggal_mulai:start,tanggal_selesai:end,ujian_id:exam.trim()||s.ujian_id}); activationNotice('Sesi berhasil diperbarui.',true); await adminLoadActivation(); await adminLoadExamCodeSessions(); } catch(e){activationNotice(e.message||String(e),false);}
+        function activationToLocalInput(value) {
+            const d = new Date(value); if (Number.isNaN(d.getTime())) return '';
+            const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+            return local.toISOString().slice(0,16);
+        }
+        async function adminEditActivationSessionEncoded(encoded) {
+            const s = JSON.parse(decodeURIComponent(encoded));
+            const name = prompt('Nama sesi ujian:', s.nama_sesi || ''); if (name === null) return;
+            const room = prompt('Nama ruang:', s.nama_ruang || ''); if (room === null) return;
+            const start = prompt('Jadwal mulai (format YYYY-MM-DDTHH:mm):', activationToLocalInput(s.tanggal_mulai)); if (start === null) return;
+            const end = prompt('Jadwal selesai (format YYYY-MM-DDTHH:mm):', activationToLocalInput(s.tanggal_selesai)); if (end === null) return;
+            const exam = prompt('ID ujian (kosongkan untuk tetap memakai ujian saat ini):', s.ujian_id || ''); if (exam === null) return;
+            const startDate = new Date(start), endDate = new Date(end);
+            if (!name.trim()) { activationNotice('Nama sesi wajib diisi.', false); return; }
+            if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate <= startDate) { activationNotice('Jadwal tidak valid. Waktu selesai harus setelah waktu mulai.', false); return; }
+            if (!confirm('Simpan perubahan nama sesi, ruang, ujian, dan jadwal?')) return;
+            try {
+                await callCbtActivationAdmin('update_session', { sesi_id:s.id, nama_sesi:name.trim(), nama_ruang:room.trim(), tanggal_mulai:startDate.toISOString(), tanggal_selesai:endDate.toISOString(), ujian_id:exam.trim() || s.ujian_id });
+                await adminLoadActivation(); await adminLoadExamCodeSessions();
+                activationNotice('Perubahan sesi berhasil disimpan dan daftar telah diperbarui.', true);
+            } catch(e) { activationNotice(e.message || String(e), false); }
         }
         async function adminArchiveActivationSession(id, restore=false) {
-            const action=restore?'restore_session':'archive_session'; const label=restore?'memulihkan':'mengarsipkan';
-            if(!confirm(`Yakin ${label} sesi ini?`))return;
-            try { const r=await callCbtActivationAdmin(action,{sesi_id:id}); activationNotice(r.message||'Berhasil.',true); await adminLoadActivation(); await adminLoadExamCodeSessions(); } catch(e){activationNotice(e.message||String(e),false);}
+            const action = restore ? 'restore_session' : 'archive_session';
+            const label = restore ? 'memulihkan' : 'mengarsipkan';
+            if (!confirm(`Yakin ${label} sesi ini?`)) return;
+            try {
+                const r = await callCbtActivationAdmin(action, {sesi_id:id});
+                // Refresh daftar setelah server mengonfirmasi perubahan; ulangi sekali untuk menghindari tampilan stale.
+                showArchivedActivationSessions = !!restore;
+                const toggle = document.getElementById('activation-archive-toggle');
+                if (toggle) toggle.textContent = showArchivedActivationSessions ? 'Kembali ke Sesi Aktif' : 'Lihat Arsip';
+                await adminLoadActivation();
+                await adminLoadExamCodeSessions();
+                activationNotice((r.message || 'Berhasil.') + ' Daftar sesi telah diperbarui.', true);
+            } catch(e) { activationNotice(e.message || String(e), false); }
         }
         async function adminLoadActivation() {
             const select = document.getElementById('activation-exam-id');
@@ -2072,6 +2112,7 @@ Kunci: B</pre>
                 if(!data.session||!data.user)throw new Error('Supabase tidak mengembalikan sesi login.');adminAuthSession=data.session;
                 const {data:profile,error:pe}=await supabaseClient.from('cbt_profiles').select('id,nama_lengkap,role,aktif').eq('id',data.user.id).maybeSingle();if(pe)throw new Error('Gagal memeriksa profil: '+pe.message);
                 if(!profile||profile.role!=='admin'||profile.aktif!==true){await supabaseClient.auth.signOut();adminAuthSession=null;throw new Error('Akun ini bukan administrator aktif. Periksa tabel cbt_profiles.');}
+                try { sessionStorage.setItem('cbt_admin_login_this_tab_v1','1'); } catch(_) {}
                 document.getElementById('admin-user-label').textContent=`${profile.nama_lengkap||data.user.email} • Administrator`;
                 document.getElementById('login-modal').classList.add('hidden');document.getElementById('dashboard-admin').classList.remove('hidden');document.getElementById('dashboard-guru').classList.add('hidden');adminShowSection('overview');document.getElementById('kuis').classList.add('hidden');document.getElementById('admin-login-form').reset();await adminRefreshData();
             }catch(err){console.error('Login admin gagal:',err);errBox.textContent='Login administrator gagal: '+(err.message||String(err));errBox.classList.remove('hidden');try{if(supabaseClient)await supabaseClient.auth.signOut();}catch(_){}adminAuthSession=null;}
@@ -2338,7 +2379,7 @@ Kunci: B</pre>
         function adminDownloadCertificateJpg(nisn,nama,kelas,nilai,status,selesaiAt){adminSaveCertificate(adminBuildCertificateCanvas(nisn,nama,kelas,nilai,status,selesaiAt),'jpg',nisn,nama)}
         function adminExportReportCsv(){if(!adminReportRows.length){showReportNotice('Tidak ada data untuk diekspor.',false);return;}const headers=['NISN','Nama Siswa','Kelas','Nilai','Benar','Total Soal','Status Ujian','Ketuntasan','Mulai','Selesai'];const rows=adminReportRows.map(r=>[r.nisn,r.nama_lengkap,r.kelas,r.status==='selesai'?r.nilai:'',r.status==='selesai'?r.benar:'',r.status==='selesai'?r.total_soal:'',r.status==='selesai'?'Selesai':(r.status_label||'Belum mulai'),r.status==='selesai'?(r.tuntas?'TUNTAS':'BELUM TUNTAS'):'',r.mulai_at||'',r.selesai_at||'']);const csv='\ufeff'+[headers,...rows].map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');const selected=document.getElementById('report-exam-select');const label=selected?.selectedOptions?.[0]?.textContent||'ujian';a.href=url;a.download='Rekap_CBT_'+label.replace(/[^a-z0-9_-]+/gi,'_')+'.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);showReportNotice('File rekap CSV berhasil disiapkan. Buka file dengan Microsoft Excel.');}
 
-        async function handleAdminLogout(){try{if(supabaseClient)await supabaseClient.auth.signOut();}catch(_){}adminAuthSession=null;document.getElementById('dashboard-admin').classList.add('hidden');document.getElementById('login-modal').classList.remove('hidden');switchLoginTab('admin');}
+        async function handleAdminLogout(){try{sessionStorage.removeItem('cbt_admin_login_this_tab_v1');}catch(_){}try{if(supabaseClient)await supabaseClient.auth.signOut();}catch(_){}adminAuthSession=null;document.getElementById('dashboard-admin').classList.add('hidden');document.getElementById('login-modal').classList.remove('hidden');switchLoginTab('admin');}
 
         async function handleTeacherLogin(event) {
             event.preventDefault();
